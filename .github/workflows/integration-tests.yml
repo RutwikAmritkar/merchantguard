@@ -1,0 +1,85 @@
+name: Live ParaBank Integration Tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: "Test suite to run"
+        required: true
+        default: "smoke"
+        type: choice
+        options:
+          - smoke
+          - ui-smoke
+          - api-smoke
+          - hybrid-smoke
+          - api-regression
+      workers:
+        description: "Worker count (conservative default: 1)"
+        required: true
+        default: "1"
+        type: choice
+        options:
+          - "1"
+          - "2"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-parabank-integration
+  cancel-in-progress: false
+
+jobs:
+  quality-preflight:
+    name: Preflight Quality Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".nvmrc"
+          cache: "npm"
+      - run: npm ci
+      - run: npm run quality:check
+      - run: npm run test:framework
+
+  run-live-suite:
+    name: Execute Live ParaBank Suite
+    needs: quality-preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TARGET_ENV: ci
+      BASE_URL: https://parabank.parasoft.com/parabank/
+      API_BASE_URL: https://parabank.parasoft.com/parabank/services/bank/
+      WORKERS: ${{ inputs.workers }}
+      RETRIES: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".nvmrc"
+          cache: "npm"
+      - run: npm ci
+      - name: Install Chromium if browser suite selected
+        if: inputs.suite != 'api-smoke' && inputs.suite != 'api-regression'
+        run: npx playwright install --with-deps chromium
+      - name: Run Selected Suite
+        run: |
+          case "${{ inputs.suite }}" in
+            smoke) npm run test:smoke ;;
+            ui-smoke) npm run test:ui:smoke ;;
+            api-smoke) npm run test:api:smoke ;;
+            hybrid-smoke) npm run test:hybrid:smoke ;;
+            api-regression) npm run test:api ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: integration-report-${{ inputs.suite }}-${{ github.run_id }}
+          path: |
+            playwright-report/
+            allure-results/
+          retention-days: 7

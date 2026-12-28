@@ -1,0 +1,418 @@
+openapi: 3.1.0
+info:
+  title: MerchantGuard Sandbox API
+  version: 1.0.0
+  description: >
+    Phase 0 API contract specification for the MerchantGuard synthetic fintech
+    testing sandbox. No endpoints are implemented during Phase 0.
+servers:
+  - url: http://localhost:4000
+    description: Local Docker Compose / Dev API Server
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Health
+  - name: Auth
+  - name: Users
+  - name: Merchants
+  - name: Transactions
+  - name: Refunds
+  - name: Settlements
+  - name: Dashboard
+  - name: Webhooks
+  - name: AuditLogs
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Liveness check
+      security: []
+      responses:
+        "200":
+          description: Service is alive
+  /ready:
+    get:
+      tags: [Health]
+      summary: Readiness check (verifies PostgreSQL connectivity)
+      security: []
+      responses:
+        "200":
+          description: Service and DB ready
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: Authenticate user and issue JWT / session cookie
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8 }
+      responses:
+        "200":
+          description: Authenticated (sets httpOnly cookie or returns token + user profile)
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Disabled user account (`USER_DISABLED`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/v1/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Invalidate current session
+      responses:
+        "204":
+          description: Logged out
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/auth/me:
+    get:
+      tags: [Auth]
+      summary: Get current authenticated user, role, and merchant_id
+      responses:
+        "200":
+          description: Current user profile
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/users:
+    get:
+      tags: [Users]
+      summary: List users (platform_admin sees all; merchant_admin sees own tenant)
+      responses:
+        "200": { description: Paginated user list }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Users]
+      summary: Create synthetic user (platform_admin or merchant_admin for own tenant)
+      responses:
+        "201": { description: User created }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /api/v1/users/{userId}/status:
+    patch:
+      tags: [Users]
+      summary: Enable or disable user (platform_admin or merchant_admin for own tenant)
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200": { description: User status updated }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/v1/merchants:
+    get:
+      tags: [Merchants]
+      summary: Search/filter merchants (platform_admin sees all; tenant roles see own merchant)
+      parameters:
+        - { name: status, in: query, schema: { type: string } }
+        - { name: search, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        "200": { description: Paginated merchants }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [Merchants]
+      summary: Create merchant in DRAFT status (platform_admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateMerchantRequest"
+      responses:
+        "201": { description: Merchant created }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /api/v1/merchants/{merchantId}:
+    get:
+      tags: [Merchants]
+      summary: Get merchant details (tenant-isolated)
+      parameters:
+        - $ref: "#/components/parameters/MerchantId"
+      responses:
+        "200": { description: Merchant details }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [Merchants]
+      summary: Update merchant profile (platform_admin or own merchant_admin)
+      parameters:
+        - $ref: "#/components/parameters/MerchantId"
+      responses:
+        "200": { description: Merchant updated }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/v1/merchants/{merchantId}/status:
+    patch:
+      tags: [Merchants]
+      summary: Transition merchant onboarding state (enforces state machine)
+      parameters:
+        - $ref: "#/components/parameters/MerchantId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [targetStatus]
+              properties:
+                targetStatus:
+                  type: string
+                  enum: [DRAFT, SUBMITTED, UNDER_REVIEW, APPROVED, REJECTED, SUSPENDED]
+                reason:
+                  type: string
+      responses:
+        "200": { description: Status transitioned }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /api/v1/transactions:
+    get:
+      tags: [Transactions]
+      summary: List/search/paginate transactions (tenant-isolated)
+      parameters:
+        - { name: status, in: query, schema: { type: string } }
+        - { name: from, in: query, schema: { type: string } }
+        - { name: to, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: limit, in: query, schema: { type: integer, default: 20 } }
+      responses:
+        "200": { description: Paginated transactions }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [Transactions]
+      summary: Create & simulate synthetic payment transaction (idempotent)
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTransactionRequest"
+      responses:
+        "201": { description: Transaction created (or replayed with X-Idempotency-Replayed) }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /api/v1/transactions/{transactionId}:
+    get:
+      tags: [Transactions]
+      summary: Get transaction details & status history (tenant-isolated)
+      parameters:
+        - $ref: "#/components/parameters/TransactionId"
+      responses:
+        "200": { description: Transaction details }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/v1/transactions/{transactionId}/refunds:
+    post:
+      tags: [Refunds]
+      summary: Issue full or partial refund (idempotent, concurrency-safe)
+      parameters:
+        - $ref: "#/components/parameters/TransactionId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amountMinor, reason]
+              properties:
+                amountMinor: { type: integer, minimum: 1 }
+                reason: { type: string, minLength: 3, maxLength: 255 }
+      responses:
+        "201": { description: Refund created }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /api/v1/refunds:
+    get:
+      tags: [Refunds]
+      summary: List refunds (tenant-isolated)
+      responses:
+        "200": { description: Paginated refunds }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/v1/settlements:
+    get:
+      tags: [Settlements]
+      summary: List settlements (tenant-isolated)
+      responses:
+        "200": { description: Paginated settlements }
+    post:
+      tags: [Settlements]
+      summary: Generate settlement for merchant & UTC period (platform_admin only)
+      responses:
+        "201": { description: Settlement generated }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /api/v1/settlements/{settlementId}:
+    get:
+      tags: [Settlements]
+      summary: Get settlement breakdown & items (tenant-isolated)
+      parameters:
+        - { name: settlementId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: Settlement details }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/v1/dashboard/summary:
+    get:
+      tags: [Dashboard]
+      summary: Aggregated metrics derived from stored synthetic records
+      parameters:
+        - { name: merchantId, in: query, schema: { type: string, format: uuid } }
+        - { name: from, in: query, schema: { type: string } }
+        - { name: to, in: query, schema: { type: string } }
+      responses:
+        "200": { description: Dashboard summary metrics }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/v1/webhooks/events:
+    get:
+      tags: [Webhooks]
+      summary: List webhook events and delivery attempts (tenant-isolated)
+      responses:
+        "200": { description: Paginated webhook events }
+
+  /api/v1/webhooks/simulate:
+    post:
+      tags: [Webhooks]
+      summary: Trigger local webhook simulation (supports configurable failure & retry)
+      responses:
+        "202": { description: Webhook simulation queued/executed }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/v1/audit-logs:
+    get:
+      tags: [AuditLogs]
+      summary: View audit logs (platform_admin or merchant_admin for own tenant)
+      responses:
+        "200": { description: Paginated audit logs }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    MerchantId:
+      name: merchantId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    UserId:
+      name: userId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    TransactionId:
+      name: transactionId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema: { type: string, minLength: 1, maxLength: 128 }
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, requestId, timestamp]
+          properties:
+            code: { type: string, example: "REFUND_LIMIT_EXCEEDED" }
+            message: { type: string }
+            details: { type: array, items: { type: object } }
+            requestId: { type: string, format: uuid }
+            timestamp: { type: string, format: date-time }
+
+    CreateMerchantRequest:
+      type: object
+      required: [name, registrationCode, contactEmail, currency]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 150 }
+        registrationCode: { type: string, minLength: 3, maxLength: 64 }
+        contactEmail: { type: string, format: email }
+        currency: { type: string, enum: [USD, EUR, GBP] }
+
+    CreateTransactionRequest:
+      type: object
+      required: [referenceId, amountMinor, currency]
+      properties:
+        merchantId: { type: string, format: uuid }
+        referenceId: { type: string, minLength: 1, maxLength: 100 }
+        amountMinor: { type: integer, minimum: 100, maximum: 100000000 }
+        currency: { type: string, enum: [USD, EUR, GBP] }
+        simulateOutcome:
+          type: string
+          enum: [SUCCEEDED, FAILED, PENDING]
+          default: SUCCEEDED
+        failureCode: { type: string }
+
+  responses:
+    BadRequest:
+      description: Validation error
+      content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
+    Unauthorized:
+      description: Missing, invalid, or expired authentication
+      content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
+    Forbidden:
+      description: Insufficient role permissions or tenant isolation violation
+      content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
+    NotFound:
+      description: Resource not found (or outside tenant scope)
+      content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
+    Conflict:
+      description: Duplicate record, invalid state transition, or idempotency conflict
+      content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
+    Unprocessable:
+      description: Business rule violation (e.g., refund limit exceeded)
+      content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } }

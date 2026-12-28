@@ -1,0 +1,66 @@
+name: PR Validation
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality-gates:
+    name: Static Quality Gates & Offline Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".nvmrc"
+          cache: "npm"
+      - run: npm ci
+      - run: npm run typecheck:automation
+      - run: npm run lint:automation
+      - run: npm run format:check
+      - run: npm run test:framework
+      - run: npx playwright test --list
+      - run: npm audit --omit=dev
+      - name: Publish Step Summary
+        if: always()
+        run: |
+          echo "### PR Validation Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Commit: \`${{ github.sha }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Node: \`$(node -v)\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Playwright: \`$(npx playwright --version)\`" >> "$GITHUB_STEP_SUMMARY"
+
+  controlled-browser-checks:
+    name: Controlled HAR & Browser Checks
+    needs: quality-gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".nvmrc"
+          cache: "npm"
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --project=advanced-network --grep "@har"
+      - name: Generate Reliability Summary
+        if: always()
+        run: npm run report:reliability
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr-html-report-${{ github.run_id }}
+          path: |
+            playwright-report/
+            artifacts/
+          retention-days: 7

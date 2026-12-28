@@ -1,0 +1,14 @@
+# MerchantGuard — Phase 2.2 Actionable Findings
+
+| ID | Severity | Category | File & Line | Description & Evidence | Recommended Correction | Blocks Phase 3? |
+| :--- | :---: | :--- | :--- | :--- | :--- | :---: |
+| `F-01` | **P2** | Documentation / Migration | `README.md:1-102`, `plan.md:1-103` | Both files still describe the abandoned custom React/Express/PostgreSQL merchant portal instead of ParaBank. | Rewrite `README.md` and `plan.md` to reflect ParaBank banking automation and actual npm scripts. | **Yes** |
+| `F-02` | **P2** | Configuration / Migration | `package.json:7-22` | `workspaces` still references `packages/*`, `apps/*`, and scripts `dev`, `build`, `db:*`, `test` target obsolete custom apps; `format:check` omits `automation/`. | Remove obsolete custom-app scripts or archive `apps/`/`packages/`; update `format:check` to include `automation/**/*.ts` and `playwright.config.ts`. | **Yes** |
+| `F-03` | **P2** | Formatting | `automation/**/*.ts` (7 files) | `prettier --check "automation/**/*.ts" playwright.config.ts` reports formatting warnings in 7 files. | Run Prettier `--write` on `automation/` and `playwright.config.ts`. | **Yes** |
+| `F-04` | **P2** | Dead Code | `automation/components/data-table.component.ts:1-20` | Leftover component from custom merchant portal; not imported anywhere. | Delete `automation/components/data-table.component.ts`. | **Yes** |
+| `F-05` | **P3** | Unused Constants | `automation/config/constants.ts:3-4` | `AUTH_DIR` and `CUSTOMER_STORAGE_STATE_PATH` are defined but unused (no `storageState` setup project active). | Remove until Phase 3+ `storageState` reuse is implemented, or wire up when justified. | No |
+| `F-06` | **P3** | Leftover Key | `automation/utils/logger.ts:9` | `SENSITIVE_KEYS` still lists `"x-merchantguard-signature"` from the retired webhook simulator. | Remove or keep harmlessly; low priority cleanup. | No |
+| `F-07` | **P2** | Test Isolation | `automation/tests/api/smoke.spec.ts:8,24` | API smoke tests use shared public demo credentials (`john`/`demo`) rather than a test-owned synthetic customer. | Acceptable for read-only smoke, but Phase 3+ mutating API tests must use `registeredCustomer`. | No |
+| `F-08` | **P2** | CI/CD | `.github/` (missing) | No GitHub Actions workflow exists yet. | Add CI workflow for typecheck, lint, format, and `test:framework` in Phase 3/7. | No |
+| `F-09` | **P2** | Security / Deps | `package-lock.json` (`zod`) | `npm audit --omit=dev` reports 1 high advisory (`zod <4.6.6` memory exhaustion on oversized collections; breaking upgrade to 4.x). | Monitor; do not run `audit fix --force` blindly. Risk is negligible for small test payloads. | No |
+| `F-10` | **P3** | Git Hygiene | Working tree (408 `D`) | Unstaged deletions for `JS101-Programs/` and `JS102/` remain pending user approval. | Commit removal separately once approved. | No |

@@ -1,0 +1,36 @@
+name: Docker Container Validation
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "Dockerfile"
+      - ".dockerignore"
+      - "package.json"
+      - "package-lock.json"
+
+permissions:
+  contents: read
+
+jobs:
+  docker-build-and-run:
+    name: Build & Run Playwright Container
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Docker Image
+        run: docker build -t merchantguard-automation:ci .
+      - name: Run Offline Framework Tests in Container
+        run: |
+          mkdir -p ci-docker-artifacts/playwright-report ci-docker-artifacts/test-results
+          docker run --rm \
+            -v "${{ github.workspace }}/ci-docker-artifacts/playwright-report:/app/playwright-report" \
+            -v "${{ github.workspace }}/ci-docker-artifacts/test-results:/app/test-results" \
+            merchantguard-automation:ci npm run test:framework
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: docker-report-${{ github.run_id }}
+          path: ci-docker-artifacts/playwright-report/
+          retention-days: 7

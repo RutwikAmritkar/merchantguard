@@ -1,0 +1,17 @@
+node_modules/
+dist/
+build/
+.env
+.env.local
+.auth/
+playwright/.auth/
+playwright-report/
+blob-report/
+all-blob-reports/
+test-results/
+allure-results/
+allure-report/
+coverage/
+artifacts/
+*.log
+*.tsbuildinfo
