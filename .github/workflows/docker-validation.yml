@@ -28,7 +28,7 @@ jobs:
             -v "${{ github.workspace }}/ci-docker-artifacts/playwright-report:/app/playwright-report" \
             -v "${{ github.workspace }}/ci-docker-artifacts/test-results:/app/test-results" \
             merchantguard-automation:ci npm run test:framework
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: docker-report-${{ github.run_id }}

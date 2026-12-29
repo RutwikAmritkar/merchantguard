@@ -28,13 +28,13 @@ jobs:
           cache: "npm"
       - run: npm ci
       - run: npx playwright test --project=framework --shard=${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: blob-report-${{ matrix.shardIndex }}-${{ github.run_id }}
           path: blob-report/
           retention-days: 7
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: reliability-shard-${{ matrix.shardIndex }}-${{ github.run_id }}
@@ -69,7 +69,7 @@ jobs:
       - name: Merge Reliability Shard Intelligence
         if: always()
         run: node scripts/reliability/generate-reliability-report.mjs --merge-shards ./all-reliability-shards ci-${{ github.run_id }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: merged-html-report-${{ github.run_id }}
