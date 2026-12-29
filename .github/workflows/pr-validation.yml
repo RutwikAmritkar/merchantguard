@@ -56,7 +56,7 @@ jobs:
       - name: Generate Reliability Summary
         if: always()
         run: npm run report:reliability
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: pr-html-report-${{ github.run_id }}
