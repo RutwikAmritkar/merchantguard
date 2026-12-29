@@ -1,0 +1,46 @@
+name: Cross-Browser Matrix
+
+on:
+  workflow_dispatch:
+    inputs:
+      grep_pattern:
+        description: "Conservative test filter"
+        required: true
+        default: "AUTH-004|AUTH-005"
+        type: choice
+        options:
+          - "AUTH-004|AUTH-005"
+          - "@smoke"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-parabank-cross-browser
+  cancel-in-progress: false
+
+jobs:
+  cross-browser-smoke:
+    name: Browser (${{ matrix.browser }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".nvmrc"
+          cache: "npm"
+      - run: npm ci
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: npx playwright test --project=${{ matrix.browser }} --grep "${{ inputs.grep_pattern }}" --workers=1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cross-browser-report-${{ matrix.browser }}-${{ github.run_id }}
+          path: playwright-report/
+          retention-days: 7
